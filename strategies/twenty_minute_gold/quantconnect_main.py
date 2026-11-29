@@ -52,6 +52,15 @@ class GoldDowDivergence(QCAlgorithm):
         self.lag_tol = self.get_parameter("lag_tol", 0.01)       # %
         self.near_ticks = self.get_parameter("near_ticks", 10)
         self.costs = self.get_parameter("costs", 1)  # 0 = no fees or slippage (edge test)
+        self.mode = self.get_parameter("mode", "future")  # "equity" = stock vs index ETF (video method)
+        self.long_only = self.get_parameter("long_only", 0)
+        self.dollars = self.get_parameter("dollars", 10000)
+        self.exit_mode = self.get_parameter("exit_mode", "fixed")  # fixed, trail, gap, stall, mirror
+        self.jump_sec = self.get_parameter("jump_sec", 10)
+        self.jump_pct = self.get_parameter("jump_pct", 0.05)     # %
+        self.near_pct = self.get_parameter("near_pct", 0.05)     # %
+        self.trail_pct = self.get_parameter("trail_pct", 0.12)   # %
+        self.stall_sec = self.get_parameter("stall_sec", 25)
         self.debug(f"costs={self.costs!r} max_trades={self.max_trades!r} rule={self.rule!r}")
 
         # ---- data: continuous front-month contracts, 1-second bars ----
@@ -59,8 +68,12 @@ class GoldDowDivergence(QCAlgorithm):
                       data_mapping_mode=DataMappingMode.OPEN_INTEREST,
                       data_normalization_mode=DataNormalizationMode.RAW,
                       contract_depth_offset=0)
-        self.gold = self.add_future(gold_ticker, Resolution.SECOND, **common)
-        self.dow = self.add_future("YM", Resolution.SECOND, **common)
+        if self.mode == "equity":
+            self.gold = self.add_equity(self.get_parameter("stock", "NVDA"), Resolution.SECOND, extended_market_hours=True)
+            self.dow = self.add_equity(self.get_parameter("index", "QQQ"), Resolution.SECOND, extended_market_hours=True)
+        else:
+            self.gold = self.add_future(gold_ticker, Resolution.SECOND, **common)
+            self.dow = self.add_future("YM", Resolution.SECOND, **common)
         self.tick = self.gold.symbol_properties.minimum_price_variation
 
         # Indicators only need to warm up shortly before the session
@@ -90,6 +103,8 @@ class GoldDowDivergence(QCAlgorithm):
         self.prev_close = self.avg_up = self.avg_dn = None
         self.prev_long_pop = self.prev_short_pop = False
         self.prev_lead = 0
+        self.queued = 0
+        self.s0 = self.d0 = self.s_low = self.d_low = None
 
     def on_securities_changed(self, changes):
         # ~1 tick of slippage on gold market and stop orders
@@ -131,6 +146,8 @@ class GoldDowDivergence(QCAlgorithm):
                 self.exit_trade("time stop")
             elif down_today <= -self.max_day_loss:
                 self.exit_trade("daily loss")
+            elif self.exit_signal(gbar.close):
+                self.exit_trade(self.exit_mode)
 
         # only compute signals in the warm-up + session window
         if not (self.window_start <= t < self.session_end):
@@ -143,8 +160,19 @@ class GoldDowDivergence(QCAlgorithm):
         signal = self.update_signals(gbar)
         if self.rule == "lead":
             signal = self.lead_signal()
+        if in_session:
+            if self.s0 is None:
+                self.s0, self.d0 = gbar.close, self.dow_last
+            self.s_low = min(self.s_low or gbar.close, gbar.close)
+            self.d_low = min(self.d_low or self.dow_last, self.dow_last)
+        if self.rule == "jump":
+            signal = self.jump_signal() if in_session else 0
         if self.invert:
             signal = -signal
+        if self.long_only and signal < 0:
+            signal = 0
+        if self.rule == "jump":
+            signal, self.queued = self.queued, signal  # enter one second after the signal
         if signal == 0 or not in_session or self.trade is not None or self.pending is not None:
             return
         if self.trades_today >= self.max_trades:
@@ -155,19 +183,59 @@ class GoldDowDivergence(QCAlgorithm):
             return
 
         c = gbar.close
-        lows = self.closes if self.rule == "lead" else self.lows
-        highs = self.closes if self.rule == "lead" else self.highs
+        lows = self.closes if self.rule != "rsi" else self.lows
+        highs = self.closes if self.rule != "rsi" else self.highs
         dist = c - (min(lows) - self.buf_ticks * self.tick) if signal == 1 \
             else (max(highs) + self.buf_ticks * self.tick) - c
         ticks = max(round(dist / self.tick), self.min_ticks)
         self.pending = {"dir": signal, "ticks": ticks, "equity": self.portfolio.total_portfolio_value}
         self.trades_today += 1
+        sym = self.gold.symbol if self.mode == "equity" else self.gold.mapped
+        if self.mode == "equity":
+            self.qty = max(1, int(self.dollars / c))
         if not self.costs:
-            sec = self.securities[self.gold.mapped]
+            sec = self.securities[sym]
             sec.set_fee_model(ConstantFeeModel(0))
             sec.set_slippage_model(ConstantSlippageModel(0))
-        self.entry_ticket = self.market_order(self.gold.mapped, signal * self.qty,
+        self.entry_ticket = self.market_order(sym, signal * self.qty,
                                               tag="buy" if signal == 1 else "sell")
+
+    def jump_signal(self) -> int:
+        # Index bounces sharply off its post-open low while the stock still sits at its low
+        n = self.jump_sec
+        if self.s0 is None or len(self.dows) <= n:
+            return 0
+        c, d = self.closes[-1], self.dows[-1]
+        recent_low = min(list(self.dows)[-1 - n:])
+        d_jump = (d / recent_low - 1) * 100
+        g_jump = (c / self.closes[-1 - n] - 1) * 100
+        idx_near_low = recent_low <= self.d_low * (1 + self.near_pct / 100)
+        stk_near_low = c <= self.s_low * (1 + self.near_pct / 100)
+        idx_ahead = d / self.d0 > c / self.s0
+        sig = 1 if d_jump >= self.jump_pct and idx_near_low and stk_near_low \
+            and g_jump <= self.lag_tol and idx_ahead else 0
+        if sig == self.prev_lead:
+            return 0
+        self.prev_lead = sig
+        return sig
+
+    def exit_signal(self, c) -> bool:
+        tr, d, now = self.trade, self.dow_last, self.time
+        if tr.get("best") is None or c > tr["best"]:
+            tr["best"] = c
+        if tr.get("dhigh") is None or d > tr["dhigh"]:
+            tr["dhigh"], tr["dhigh_t"] = d, now
+        m = self.exit_mode
+        if m == "trail":
+            return c <= tr["best"] * (1 - self.trail_pct / 100)
+        if m == "gap" and self.s0:
+            return c / self.s0 >= d / self.d0
+        if m == "stall":
+            return (now - tr["dhigh_t"]).total_seconds() >= self.stall_sec
+        if m == "mirror" and len(self.dows) > self.jump_sec:
+            d_drop = (d / max(list(self.dows)[-self.jump_sec:]) - 1) * 100
+            return d_drop <= -self.jump_pct and c >= tr["best"] * (1 - self.near_pct / 100)
+        return False
 
     def lead_signal(self) -> int:
         # Video rule: gold sinks into a U, the Dow jumps first, buy gold (mirror for shorts)
