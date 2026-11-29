@@ -61,6 +61,11 @@ class GoldDowDivergence(QCAlgorithm):
         self.near_pct = self.get_parameter("near_pct", 0.05)     # %
         self.trail_pct = self.get_parameter("trail_pct", 0.12)   # %
         self.stall_sec = self.get_parameter("stall_sec", 25)
+        # v11 filters for rule = jump (defaults leave them off = v8 baseline)
+        self.stk_min = self.get_parameter("stk_min", -100.0)     # % stock's jump_sec move must be >= this
+        self.min_lead = self.get_parameter("min_lead", 0.0)      # % index must lead stock since open by > this
+        self.dip_pct = self.get_parameter("dip_pct", 0.0)        # % index's session low must be this far below its open
+        self.need_stk_low = self.get_parameter("need_stk_low", 1)  # 0 = stock needn't be near its session low
         self.debug(f"costs={self.costs!r} max_trades={self.max_trades!r} rule={self.rule!r}")
 
         # ---- data: continuous front-month contracts, 1-second bars ----
@@ -211,12 +216,16 @@ class GoldDowDivergence(QCAlgorithm):
         g_jump = (c / self.closes[-1 - n] - 1) * 100
         idx_near_low = recent_low <= self.d_low * (1 + self.near_pct / 100)
         stk_near_low = c <= self.s_low * (1 + self.near_pct / 100)
-        idx_ahead = d / self.d0 > c / self.s0
-        sig = 1 if d_jump >= self.jump_pct and idx_near_low and stk_near_low \
-            and g_jump <= self.lag_tol and idx_ahead else 0
+        lead = (d / self.d0 - c / self.s0) * 100
+        low_ok = stk_near_low or not self.need_stk_low
+        dip_ok = self.dip_pct == 0 or self.d_low <= self.d0 * (1 - self.dip_pct / 100)
+        sig = 1 if d_jump >= self.jump_pct and idx_near_low and low_ok \
+            and self.stk_min <= g_jump <= self.lag_tol and lead > self.min_lead and dip_ok else 0
         if sig == self.prev_lead:
             return 0
         self.prev_lead = sig
+        if sig:
+            self.log(f"JUMP idx={d_jump:.3f} stk={g_jump:.3f} lead={lead:.3f}")
         return sig
 
     def exit_signal(self, c) -> bool:
