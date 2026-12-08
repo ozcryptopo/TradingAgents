@@ -381,6 +381,35 @@ tradingagents backtest NVDA,AAPL --start 2026-06-01 --end 2026-08-01 --every 7
 
 Each cell is scored on realized alpha against the instrument's regional benchmark, grouped by rating. A decision is entered at the first close after its date, because a run reads news published after that day's close. Your own memory log is never written to, and re-running the same grid with `run_id=result.run_id` skips the cells that already ran, so an interrupted sweep continues where it stopped.
 
+## Backtesting a trading strategy
+
+`tradingagents backtest` scores the agents' decisions. `tradingagents quant-backtest` does something else: it runs a rules-based strategy through a simulated portfolio with fees, slippage and position drift. Use it to check whether an edge survives data it was never tuned on.
+
+The strategy is volatility-targeted trend-following. Each asset is held while its close is above its moving average, sized to an equal share of an annual volatility target, and otherwise sits in cash. A target set from one day's close first earns on the next day, so nothing trades on a price before it exists.
+
+```bash
+tradingagents quant-backtest BTC-USD,ETH-USD --start 2018-01-01 --split 2023-01-01
+```
+
+The report has four parts:
+
+- **Strategy and buy-and-hold**, measured before and after `--split`: CAGR, volatility, Sharpe, Sortino, max drawdown and its length, exposure, turnover and trades.
+- **Robustness:** the same metrics for every lookback in `--lookbacks`, in-sample only. Neighbouring lookbacks should do about as well as the one you chose.
+- **Walk-forward:** every `--test-months`, the lookback with the best Sharpe over the previous `--train-years` is picked and traded on the next window only. Every reported day is out of sample, and switching lookbacks pays its trading costs.
+- **Calendar-year returns** for each run.
+
+Costs default to 10 bps of fees plus 5 bps of slippage per unit traded (`--fee-bps`, `--slippage-bps`). `--band 0.05` skips rebalances smaller than 5% of weight. `--max-gross 1` means no leverage. Cash earns nothing and leverage is not financed, so keep it at 1. `--out DIR` writes the equity curves and metrics as CSV.
+
+To test whether the agents add anything, run a `backtest` sweep over the same ticker, then pass the log it printed:
+
+```bash
+tradingagents quant-backtest BTC-USD --split 2026-01-01 --ratings-log <the Log path the sweep printed>
+```
+
+This adds a "Strategy + agents" run. In it, a Sell closes the position, an Underweight halves it, and Buy, Overweight or Hold keeps it. Each rating stays in force for `--rating-max-age` days. Keep the agents only if they improve the out-of-sample and walk-forward rows after costs.
+
+In Python, `tradingagents.quant.run_report(closes, TrendParams(...), split=...)` returns the same report. `simulate(closes, target_weights)` runs any weights you compute yourself through the same book. Past results do not guarantee future returns.
+
 ## Reproducibility
 
 TradingAgents is LLM-driven, so two runs of the same ticker and date can differ. This is expected for a research tool built on language models, not a defect. The variation comes from a few distinct sources, and it helps to separate them.

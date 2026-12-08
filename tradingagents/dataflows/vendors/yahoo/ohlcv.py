@@ -257,3 +257,59 @@ def load_ohlcv(symbol: str, as_of_date: str, fill_gaps: bool = True) -> pd.DataF
     return data
 
 
+
+
+def load_daily_closes(symbol: str, start_date: str, end_date: str | None = None) -> pd.Series:
+    """Daily adjusted closes from ``start_date`` through ``end_date``, for a strategy backtest.
+
+    ``load_ohlcv`` serves one analysis date from a five-year window; a backtest
+    needs the whole history it is asked for, so this downloads the requested
+    range itself. Only settled sessions are returned: today's bar is dropped,
+    because before the close (always, for a 24/7 crypto day) its ``Close`` is
+    the last trade so far, not a closing price. Cached per symbol and start for
+    the day it was downloaded.
+    """
+    canonical = normalize_symbol(symbol)
+    safe_symbol = safe_ticker_component(canonical)
+    start = pd.to_datetime(start_date).normalize()
+    today = pd.Timestamp.today().normalize()
+    end = min(pd.to_datetime(end_date).normalize(), today - pd.Timedelta(days=1)) if end_date \
+        else today - pd.Timedelta(days=1)
+    if end < start:
+        raise ValueError(f"the price history ends before it starts: {end.date()} is before {start.date()}")
+
+    config = get_config()
+    os.makedirs(config["data_cache_dir"], exist_ok=True)
+    data_file = os.path.join(
+        config["data_cache_dir"], f"{safe_symbol}-YFin-history-{start.strftime('%Y%m%d')}.csv"
+    )
+
+    data = None
+    if os.path.exists(data_file):
+        written = pd.Timestamp.fromtimestamp(os.path.getmtime(data_file))
+        cached = pd.read_csv(data_file, on_bad_lines="skip", encoding="utf-8")
+        if written.date() == pd.Timestamp.today().date() and not cached.empty and "Close" in cached.columns:
+            data = cached
+
+    if data is None:
+        downloaded = yf_retry(lambda: yf.Ticker(canonical).history(
+            start=start.strftime("%Y-%m-%d"),
+            end=(today + pd.Timedelta(days=1)).strftime("%Y-%m-%d"),
+            auto_adjust=True,
+            actions=False,
+        ))
+        if downloaded is None:
+            raise_for_empty(symbol, canonical, "price rows")
+        downloaded = _ensure_date_column(downloaded.reset_index())
+        if downloaded.empty or "Close" not in downloaded.columns:
+            raise_for_empty(symbol, canonical, "price rows")
+        replace_file(data_file, lambda temp: downloaded.to_csv(temp, index=False, encoding="utf-8"))
+        data = downloaded
+
+    data = _clean_dataframe(data).dropna(subset=["Close"])
+    data = data[(data["Date"] >= start) & (data["Date"] <= end)]
+    if data.empty:
+        raise NoMarketDataError(symbol, canonical, f"no settled close between {start.date()} and {end.date()}")
+    closes = data.drop_duplicates("Date", keep="last").set_index("Date")["Close"].sort_index()
+    closes.name = canonical
+    return closes

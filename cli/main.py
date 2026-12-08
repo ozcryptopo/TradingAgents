@@ -160,6 +160,99 @@ def backtest(
         console.print(f"[yellow]unsettled:[/yellow] {ticker}: {reason}")
 
 
+@app.command("quant-backtest")
+def quant_backtest(
+    tickers: str = typer.Argument(..., help="Comma-separated tickers, e.g. BTC-USD,ETH-USD"),
+    start: str = typer.Option("2018-01-01", "--start", help="First day of price history, YYYY-MM-DD"),
+    end: str = typer.Option(None, "--end", help="Last day, YYYY-MM-DD; omit for the latest settled close"),
+    split: str = typer.Option(
+        None, "--split", help="Out-of-sample from this date, YYYY-MM-DD; pick it before looking at results"
+    ),
+    lookback: int = typer.Option(100, "--lookback", help="Moving-average days; long while the close is above it"),
+    vol_target: float = typer.Option(0.20, "--vol-target", help="Annualized volatility the book aims for"),
+    vol_window: int = typer.Option(30, "--vol-window", help="Days of returns behind the volatility estimate"),
+    max_gross: float = typer.Option(1.0, "--max-gross", help="Cap on total weight; 1 means no leverage"),
+    fee_bps: float = typer.Option(10.0, "--fee-bps", help="Exchange fee per unit traded, in basis points"),
+    slippage_bps: float = typer.Option(5.0, "--slippage-bps", help="Slippage per unit traded, in basis points"),
+    band: float = typer.Option(0.05, "--band", help="Skip rebalances smaller than this weight"),
+    lookbacks: str = typer.Option(
+        "20,50,100,150,200", "--lookbacks", help="Lookbacks for the robustness table and walk-forward"
+    ),
+    train_years: int = typer.Option(3, "--train-years", help="Walk-forward training window, years"),
+    test_months: int = typer.Option(6, "--test-months", help="Walk-forward test window, months"),
+    with_agents: bool = typer.Option(
+        False, "--with-agents", help="Add a run filtered by the agents' ratings in the memory log"
+    ),
+    ratings_log: str = typer.Option(
+        None, "--ratings-log", help="Memory log to read ratings from, e.g. the Log a `backtest` sweep printed; "
+        "default is your own memory log"
+    ),
+    rating_max_age: int = typer.Option(30, "--rating-max-age", help="Days a rating stays in force"),
+    out: str = typer.Option(None, "--out", help="Directory for equity-curve and metrics CSVs"),
+):
+    """Backtest a volatility-targeted trend strategy with costs, out-of-sample and walk-forward checks."""
+    from pathlib import Path
+
+    import pandas as pd
+
+    from cli.quant import render_report
+    from tradingagents.dataflows.errors import VendorError
+    from tradingagents.dataflows.vendors.yahoo.ohlcv import load_daily_closes
+    from tradingagents.quant import (
+        TrendParams,
+        apply_rating_overlay,
+        ratings_from_memory_log,
+        run_report,
+    )
+
+    names = [t.strip().upper() for t in tickers.split(",") if t.strip()]
+    if not names:
+        console.print("[red]No ticker to test; pass them comma-separated, e.g. BTC-USD,ETH-USD[/red]")
+        raise typer.Exit(code=1)
+    try:
+        params = TrendParams(lookback=lookback, vol_target=vol_target, vol_window=vol_window, max_gross=max_gross)
+        grid = [int(x) for x in lookbacks.split(",") if x.strip()]
+        closes = pd.concat([load_daily_closes(n, start, end).rename(n) for n in names], axis=1)
+    except (ValueError, VendorError) as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1) from None
+
+    overlay = None
+    if with_agents or ratings_log:
+        log_config = {"memory_log_path": ratings_log or DEFAULT_CONFIG["memory_log_path"]}
+        ratings = {n: ratings_from_memory_log(log_config, n) for n in names}
+        found = sum(len(r) for r in ratings.values())
+        console.print(f"[dim]{found} agent rating(s) found in {log_config['memory_log_path']}[/dim]")
+        if found == 0:
+            console.print("[yellow]No ratings to apply; run `tradingagents backtest` over these tickers first.[/yellow]")
+        else:
+            def overlay(weights):
+                return apply_rating_overlay(weights, ratings, max_age_days=rating_max_age)
+
+    try:
+        report = run_report(
+            closes, params, split=split, fee_bps=fee_bps, slippage_bps=slippage_bps, band=band,
+            lookbacks=grid, train_years=train_years, test_months=test_months, overlay=overlay,
+        )
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1) from None
+
+    for table in render_report(report):
+        console.print(table)
+    console.print(
+        f"[dim]Costs: {fee_bps + slippage_bps:g} bps per unit traded; band {band:g}. "
+        "Past results do not guarantee future returns.[/dim]"
+    )
+
+    if out:
+        folder = Path(out).expanduser()
+        folder.mkdir(parents=True, exist_ok=True)
+        report.curves.to_csv(folder / "equity_curves.csv", index_label="date")
+        pd.DataFrame({k: m.as_dict() for k, m in report.metrics.items()}).T.to_csv(folder / "metrics.csv")
+        console.print(f"Wrote equity_curves.csv and metrics.csv to {folder}")
+
+
 # The plans `login` and `logout` take: the providers signed in to, not keyed.
 Plan = StrEnum("Plan", {name: name for name in SIGNED_IN_PROVIDERS})
 
