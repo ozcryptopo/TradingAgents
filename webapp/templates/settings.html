@@ -26,7 +26,11 @@
       <input name="quick_model" value="{{ quick_model }}" list="quick-models" maxlength="100">
       <datalist id="quick-models">{% for label, value in quick_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</datalist>
     </label>
+    {% if live_listed %}
+    <p class="muted small">OpenRouter: type any model ID from <a href="https://openrouter.ai/models" rel="noopener">openrouter.ai/models</a>, such as <code>anthropic/…</code> or <code>deepseek/…</code>. Suggestions show the newest models. Use a cheaper model for "Fast" to keep costs down.</p>
+    {% else %}
     <p class="muted small">After switching provider, save once and the suggested models update.</p>
+    {% endif %}
 
     <h3>Daily reports</h3>
     <label>Watchlist (up to 10, comma separated)

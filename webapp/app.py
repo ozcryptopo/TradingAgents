@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.middleware.sessions import SessionMiddleware
@@ -161,6 +162,9 @@ def create_app(settings: Settings, launcher: Launcher = subprocess_launcher,
         if not client["api_key_enc"]:
             return redirect("/settings", "Add your AI provider API key before running an analysis.",
                             request)
+        if not (client["deep_model"] and client["quick_model"]):
+            return redirect("/settings", "Choose your AI models before running an analysis.",
+                            request)
         try:
             ticker, asset_type = clean_ticker(str(form.get("ticker", "")))
             trade_date = clean_trade_date(str(form.get("trade_date", "")))
@@ -225,8 +229,13 @@ def create_app(settings: Settings, launcher: Launcher = subprocess_launcher,
             try:
                 if provider not in providers.PROVIDERS:
                     raise ValueError("Pick an AI provider.")
-                if not (providers.valid_model_id(deep) and providers.valid_model_id(quick)):
-                    raise ValueError("Model names may only use letters, numbers and . _ : / -")
+                for model in (deep, quick):
+                    # A live-listed provider (OpenRouter) may be saved before models are
+                    # picked; runs are refused until both are set.
+                    if model and not providers.valid_model_id(model):
+                        raise ValueError("Model names may only use letters, numbers and . _ : / -")
+                    if not model and provider not in providers.LIVE_LISTED:
+                        raise ValueError("Enter both model names.")
                 watchlist = clean_watchlist(str(form.get("watchlist", "")))
                 if new_key and len(new_key) > 500:
                     raise ValueError("That API key is too long.")
@@ -244,6 +253,9 @@ def create_app(settings: Settings, launcher: Launcher = subprocess_launcher,
             if form.get("remove_key") == "on":
                 fields["api_key_enc"] = None
             db.update_settings(user["id"], **fields)
+            if not (deep and quick):
+                return redirect("/settings", "Saved. Now choose your two models below "
+                                             "(see openrouter.ai/models for names).", request)
             return redirect("/settings", "Settings saved.", request)
 
         key = vault.decrypt(client["api_key_enc"]) if client["api_key_enc"] else None
@@ -255,8 +267,9 @@ def create_app(settings: Settings, launcher: Launcher = subprocess_launcher,
             providers=providers.PROVIDERS,
             deep_model=client["deep_model"] or providers.default_model(provider, "deep"),
             quick_model=client["quick_model"] or providers.default_model(provider, "quick"),
-            deep_choices=providers.model_choices(provider, "deep"),
-            quick_choices=providers.model_choices(provider, "quick"),
+            deep_choices=await run_in_threadpool(providers.model_choices, provider, "deep"),
+            quick_choices=await run_in_threadpool(providers.model_choices, provider, "quick"),
+            live_listed=provider in providers.LIVE_LISTED,
             key_hint=mask_key(key) if key else None,
             email_enabled=settings.email_enabled,
             daily_hour=settings.daily_run_hour_utc,

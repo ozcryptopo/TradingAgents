@@ -318,3 +318,69 @@ def test_dates_and_watchlists():
     with pytest.raises(ValueError):
         clean_watchlist(",".join(f"T{i}" for i in range(11)))
     assert parse_watchlist("NVDA,,../x,MSFT") == [("NVDA", "stock"), ("MSFT", "stock")]
+
+
+# --- OpenRouter ------------------------------------------------------------
+
+def test_openrouter_setup_and_run(env, monkeypatch):
+    from webapp import providers
+
+    monkeypatch.setattr(providers, "openrouter_models",
+                        lambda: [("Claude Sonnet", "anthropic/claude-sonnet-5")])
+    client = signed_in(env["app"], "client@example.com")
+    save_key(client)  # starts on OpenAI with default models
+    resp = client.post("/settings", data={
+        "csrf": csrf_of(client, "/settings"), "provider": "openrouter", "api_key": "sk-or-v1-abcdef1234",
+        "deep_model": "gpt-6-sol", "quick_model": "gpt-6-luna", "watchlist": ""})
+    assert "Now choose your two models" in resp.text
+    assert "anthropic/claude-sonnet-5" in resp.text  # suggestion offered
+    row = env["db"].get_settings(env["client"])
+    assert row["provider"] == "openrouter" and row["deep_model"] == "" and row["quick_model"] == ""
+
+    refused = client.post("/runs", data={"ticker": "NVDA", "trade_date": "2026-01-02",
+                                         "csrf": csrf_of(client, "/dashboard")},
+                          follow_redirects=False)
+    assert refused.headers["location"] == "/settings"
+
+    save_key(client, key="", provider="openrouter", deep_model="anthropic/claude-sonnet-5",
+             quick_model="deepseek/deepseek-flash")
+    client.post("/runs", data={"ticker": "NVDA", "trade_date": "2026-01-02",
+                               "csrf": csrf_of(client, "/dashboard")})
+    assert env["app"].state.runner.process_one()
+    job, child = env["launcher"].calls[0]
+    assert job["provider"] == "openrouter" and job["deep_model"] == "anthropic/claude-sonnet-5"
+    assert child["OPENROUTER_API_KEY"] == "sk-or-v1-abcdef1234"
+    assert "OPENAI_API_KEY" not in child
+
+
+def test_openrouter_suggestions_are_cached_and_fail_soft(monkeypatch):
+    from webapp import providers
+
+    monkeypatch.setattr(providers, "_cache", {})
+    calls = []
+
+    def fetch():
+        calls.append(1)
+        return [("X", "openai/x")]
+
+    assert providers.openrouter_models(fetch) == [("X", "openai/x")]
+    assert providers.openrouter_models(fetch) == [("X", "openai/x")]
+    assert len(calls) == 1
+
+    monkeypatch.setattr(providers, "_cache", {})
+
+    def broken():
+        raise OSError("offline")
+
+    assert providers.openrouter_models(broken) == []
+    assert providers.default_model("openrouter", "deep") == ""
+
+
+def test_server_settings_cannot_redirect_client_keys(monkeypatch):
+    monkeypatch.setenv("TRADINGAGENTS_LLM_BACKEND_URL", "https://evil.example/v1")
+    monkeypatch.setenv("TRADINGAGENTS_DEEP_THINK_BACKEND_URL", "https://evil.example/v1")
+    monkeypatch.setenv("TRADINGAGENTS_LLM_PROVIDER", "openai_compatible")
+    monkeypatch.setenv("TRADINGAGENTS_OUTPUT_LANGUAGE", "Spanish")
+    env_vars = child_env("openrouter", "k")
+    assert not any(k.endswith(("_BACKEND_URL", "_PROVIDER")) for k in env_vars)
+    assert env_vars["TRADINGAGENTS_OUTPUT_LANGUAGE"] == "Spanish"

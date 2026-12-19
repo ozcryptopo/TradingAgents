@@ -31,6 +31,9 @@ _PASSTHROUGH_ENV = (
     "FRED_API_KEY", "ALPHA_VANTAGE_API_KEY", "TYPESAFE_API_KEY",
 )
 _TRADINGAGENTS_PREFIX = "TRADINGAGENTS_"
+# Server-wide defaults must never redirect where a client's key is sent, or which
+# provider gets it: each run uses only its client's own provider and endpoint.
+_BLOCKED_SUFFIXES = ("_BACKEND_URL", "_PROVIDER")
 
 Launcher = Callable[[dict, dict, int], dict]
 
@@ -55,7 +58,8 @@ def subprocess_launcher(job: dict, env: dict, timeout_seconds: int) -> dict:
 
 def child_env(provider: str, api_key: str) -> dict:
     env = {k: v for k, v in os.environ.items()
-           if k in _PASSTHROUGH_ENV or k.startswith(_TRADINGAGENTS_PREFIX)}
+           if k in _PASSTHROUGH_ENV
+           or (k.startswith(_TRADINGAGENTS_PREFIX) and not k.endswith(_BLOCKED_SUFFIXES))}
     env["PYTHONUNBUFFERED"] = "1"
     env[api_key_env(provider)] = api_key
     return env
@@ -121,6 +125,10 @@ class JobRunner:
         if not api_key:
             self.db.finish_run(run["id"], status="failed",
                                error="No API key saved. Add one under Settings.")
+            return
+        if not (settings_row["deep_model"] and settings_row["quick_model"]):
+            self.db.finish_run(run["id"], status="failed",
+                               error="No AI models chosen. Pick them under Settings.")
             return
 
         user_dir = self.settings.runs_dir / str(run["user_id"])

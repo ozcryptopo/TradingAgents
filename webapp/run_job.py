@@ -27,6 +27,12 @@ def run(job: dict) -> dict:
     config = build_default_config()
     config.update(
         llm_provider=job["provider"],
+        # Each provider's own official endpoint, for both model tiers.
+        backend_url=None,
+        deep_think_provider=None,
+        quick_think_provider=None,
+        deep_think_backend_url=None,
+        quick_think_backend_url=None,
         deep_think_llm=job["deep_model"],
         quick_think_llm=job["quick_model"],
         results_dir=job["results_dir"],
