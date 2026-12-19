@@ -156,6 +156,17 @@ For local models with Ollama:
 docker compose --profile ollama run --rm tradingagents-ollama
 ```
 
+### Hosted dashboard (white-label, multi-client)
+
+`webapp/` is a web dashboard for running TradingAgents as a hosted service: clients sign in, run reports from the browser, keep a daily watchlist, and bring their own AI provider key (stored encrypted, and given only to their own runs). Branding comes from settings, and `deploy/install.sh` sets up a server with automatic HTTPS in one command. See [docs/hosting/OPERATOR_GUIDE.md](docs/hosting/OPERATOR_GUIDE.md).
+
+```bash
+pip install -e ".[web]"
+export TA_WEB_SECRET_KEY=$(python -c "import secrets; print(secrets.token_urlsafe(48))") TA_WEB_SECURE_COOKIES=false
+tradingagents-web create-user you@example.com --admin --generate
+tradingagents-web serve   # http://127.0.0.1:8000
+```
+
 ### Required APIs
 
 TradingAgents supports multiple LLM providers. Set the API key for your chosen provider:

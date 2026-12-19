@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}{{ run.ticker }} · {{ brand.name }}{% endblock %}
+{% block content %}
+<p><a href="/dashboard">&larr; All reports</a></p>
+<section class="card">
+  <h1>{{ run.ticker }} <span class="muted">{{ run.trade_date }}</span></h1>
+  <p>Status: <span class="status {{ run.status }}">{{ run.status }}</span>
+  {% if run.decision %} · Rating: <strong class="rating">{{ run.decision }}</strong>{% endif %}</p>
+  {% if run.status in ("queued", "running") %}
+    <p class="muted">The AI analysts are working on this report. This page refreshes every 15 seconds.</p>
+  {% elif run.status == "failed" %}
+    <div class="error">This analysis failed: {{ run.error }}</div>
+    <p class="muted small">Check your API key and model under Settings, then try again.</p>
+  {% endif %}
+  {% if report_html %}<p><a href="/runs/{{ run.id }}/report.md">Download report</a></p>{% endif %}
+</section>
+{% if report_html %}
+<article class="card report">{{ report_html | safe }}</article>
+{% endif %}
+{% endblock %}

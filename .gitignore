@@ -221,3 +221,7 @@ __marimo__/
 # Enterprise env file (secrets) and generated run reports
 .env.enterprise
 reports/
+
+# Hosted dashboard secrets and local backups
+deploy/.env.web
+deploy/backups/

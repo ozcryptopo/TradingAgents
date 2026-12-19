@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Reports · {{ brand.name }}{% endblock %}
+{% block content %}
+{% if not has_key %}
+<div class="notice">Add your AI provider API key under <a href="/settings">Settings</a> to start running reports.</div>
+{% endif %}
+<section class="card">
+  <h2>New report</h2>
+  <form method="post" action="/runs" class="row">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Ticker <input name="ticker" placeholder="NVDA, AAPL, BTC-USD" required maxlength="20"></label>
+    <label>Analysis date <input type="date" name="trade_date" value="{{ today }}" max="{{ today }}" required></label>
+    <button type="submit" {% if not has_key %}disabled{% endif %}>Run analysis</button>
+  </form>
+  <p class="muted small">A report takes about 5–20 minutes. You can leave this page and come back.</p>
+  {% if watchlist %}<p class="small">Daily watchlist: {{ watchlist | join(", ") }}</p>{% endif %}
+</section>
+<section class="card">
+  <h2>Your reports</h2>
+  {% if runs %}
+  <table>
+    <thead><tr><th>Ticker</th><th>Date</th><th>Status</th><th>Rating</th><th>Source</th><th></th></tr></thead>
+    <tbody>
+    {% for run in runs %}
+    <tr>
+      <td><strong>{{ run.ticker }}</strong></td>
+      <td>{{ run.trade_date }}</td>
+      <td><span class="status {{ run.status }}">{{ run.status }}</span></td>
+      <td>{{ run.decision or "—" }}</td>
+      <td>{{ run.source }}</td>
+      <td><a href="/runs/{{ run.id }}">Open</a></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No reports yet. Run your first analysis above.</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Clients · {{ brand.name }}{% endblock %}
+{% block content %}
+{% if temp_password %}
+<div class="notice">
+  Temporary password for <strong>{{ temp_password.email }}</strong>: <code>{{ temp_password.password }}</code><br>
+  Send it to them privately. It is shown only once. They should change it after signing in.
+</div>
+{% endif %}
+<section class="card">
+  <h2>Add a client</h2>
+  <form method="post" action="/admin/users" class="row">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Email <input type="email" name="email" required></label>
+    <label class="check"><input type="checkbox" name="is_admin"> Admin</label>
+    <button type="submit">Create account</button>
+  </form>
+</section>
+<section class="card">
+  <h2>Accounts</h2>
+  <table>
+    <thead><tr><th>Email</th><th>Role</th><th>Status</th><th>Reports</th><th>Created</th><th></th></tr></thead>
+    <tbody>
+    {% for u in users %}
+    <tr>
+      <td>{{ u.email }}</td>
+      <td>{{ "Admin" if u.is_admin else "Client" }}</td>
+      <td>{{ "Active" if u.is_active else "Disabled" }}</td>
+      <td>{{ u.run_count }}</td>
+      <td>{{ u.created_at[:10] }}</td>
+      <td class="actions">
+        <form method="post" action="/admin/users/{{ u.id }}/reset-password" class="inline">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="small">Reset password</button>
+        </form>
+        {% if u.id != user.id %}
+        <form method="post" action="/admin/users/{{ u.id }}/toggle" class="inline">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="small secondary">{{ "Disable" if u.is_active else "Enable" }}</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

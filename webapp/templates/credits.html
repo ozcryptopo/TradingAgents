@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Open-source credits · {{ brand.name }}{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>Open-source credits</h2>
+  <p>{{ brand.name }} is built on TradingAgents, an open-source multi-agent research framework
+  by Tauric Research, used under the Apache License 2.0. {{ brand.name }} is an independent
+  service and is not affiliated with or endorsed by Tauric Research.</p>
+  <p>The full license text ships with this software in the <code>LICENSE</code> file and is
+  available at <a href="https://www.apache.org/licenses/LICENSE-2.0" rel="noopener">apache.org/licenses/LICENSE-2.0</a>.</p>
+</section>
+{% endblock %}

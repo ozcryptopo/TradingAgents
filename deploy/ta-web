@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Manage the running dashboard from the server:
+#   sudo deploy/ta-web create-user client@example.com --generate
+#   sudo deploy/ta-web reset-password client@example.com --generate
+#   sudo deploy/ta-web list-users
+#   sudo deploy/ta-web logs
+#   sudo deploy/ta-web restart
+set -euo pipefail
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+COMPOSE=(docker compose -f "$REPO_DIR/deploy/docker-compose.web.yml" --env-file "$REPO_DIR/deploy/.env.web")
+case "${1:-}" in
+  logs) "${COMPOSE[@]}" logs --tail 200 -f web ;;
+  restart) "${COMPOSE[@]}" restart web ;;
+  ""|-h|--help) sed -n '2,7p' "$0" ;;
+  *) "${COMPOSE[@]}" exec web tradingagents-web "$@" ;;
+esac

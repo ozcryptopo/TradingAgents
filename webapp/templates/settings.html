@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Settings · {{ brand.name }}{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>Settings</h2>
+  <form method="post" action="/settings">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <h3>AI provider</h3>
+    <label>Provider
+      <select name="provider">
+        {% for value, label in providers.items() %}
+        <option value="{{ value }}" {% if value == provider %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>API key
+      <input type="password" name="api_key" autocomplete="off" placeholder="{% if key_hint %}Saved: {{ key_hint }} (leave blank to keep){% else %}Paste your API key{% endif %}">
+    </label>
+    {% if key_hint %}<label class="check"><input type="checkbox" name="remove_key"> Remove saved key</label>{% endif %}
+    <p class="muted small">Your key is encrypted and used only for your own reports. You pay your AI provider directly for usage.</p>
+    <label>Deep-thinking model
+      <input name="deep_model" value="{{ deep_model }}" list="deep-models" maxlength="100">
+      <datalist id="deep-models">{% for label, value in deep_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</datalist>
+    </label>
+    <label>Fast model
+      <input name="quick_model" value="{{ quick_model }}" list="quick-models" maxlength="100">
+      <datalist id="quick-models">{% for label, value in quick_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</datalist>
+    </label>
+    <p class="muted small">After switching provider, save once and the suggested models update.</p>
+
+    <h3>Daily reports</h3>
+    <label>Watchlist (up to 10, comma separated)
+      <input name="watchlist" value="{{ client.watchlist.replace(',', ', ') }}" placeholder="NVDA, MSFT, BTC-USD">
+    </label>
+    <label class="check"><input type="checkbox" name="daily_enabled" {% if client.daily_enabled %}checked{% endif %}> Run a report for each watchlist ticker every day (after {{ daily_hour }}:00 UTC)</label>
+    {% if email_enabled %}
+    <label class="check"><input type="checkbox" name="email_reports" {% if client.email_reports %}checked{% endif %}> Email me when a report is ready</label>
+    {% endif %}
+    <p class="muted small">Each report uses your AI provider credits.</p>
+    <button type="submit">Save settings</button>
+  </form>
+</section>
+{% endblock %}
