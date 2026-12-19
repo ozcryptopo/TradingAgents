@@ -15,10 +15,18 @@ A private website (for example `https://reports.yourbrand.com`) where they:
 - keep a watchlist of up to 10 tickers that runs automatically every day,
 - optionally get an email when each report is ready.
 
-Each client uses **their own AI provider API key** (OpenAI, Anthropic, Google,
-DeepSeek, xAI or Mistral), so they pay the AI costs directly. Keys are encrypted
-on the server, and each analysis runs in a separate process that only sees that
-client's key.
+Each client uses **their own AI provider API key**, so they pay the AI costs
+directly. They can use **OpenRouter** (one key for hundreds of models, the easiest
+choice for most clients) or go direct to OpenAI, Anthropic, Google, DeepSeek, xAI
+or Mistral. Keys are encrypted on the server, and each analysis runs in a separate
+process that only sees that client's key and always talks to that provider's
+official address.
+
+With OpenRouter, clients type two model IDs from
+[openrouter.ai/models](https://openrouter.ai/models): a stronger "deep-thinking"
+model and a cheaper "fast" model. The fast model makes most of the calls, so a
+cheap one there keeps report costs down. The settings page suggests the newest
+models from the main AI companies.
 
 ## Packages and pricing
 

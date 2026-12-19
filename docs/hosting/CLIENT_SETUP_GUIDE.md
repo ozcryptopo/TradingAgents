@@ -41,10 +41,14 @@ Pick the address your reports will live at, such as `reports.yourname.com`.
 
 ## 4. Get an AI provider API key
 
-Reports use AI from a provider you choose. Create an account and an API key with
-one of: **OpenAI**, **Anthropic (Claude)**, **Google (Gemini)**, **DeepSeek**,
-**xAI (Grok)** or **Mistral**. Add a few dollars of credit, and set a monthly
-spending limit in their billing settings if you'd like.
+Reports use AI from a provider you choose. **We recommend
+[OpenRouter](https://openrouter.ai)**: one account and one key give you access to
+models from OpenAI, Anthropic (Claude), Google, DeepSeek and many more, so you can
+switch models any time. Create an account, add a few dollars of credit, and create
+an API key. You can set a spending limit on the key.
+
+You can also use a key directly from **OpenAI**, **Anthropic (Claude)**,
+**Google (Gemini)**, **DeepSeek**, **xAI (Grok)** or **Mistral**.
 
 **Don't send us your API key.** Once your server is ready, you paste it into
 **Settings** on your own dashboard. It's stored encrypted and used only for your
